@@ -254,10 +254,72 @@ def load_gtfs(path: str, prefix: str, stops: dict[str, Stop]):
     return out
 
 
+OSM_STOP_ROLES = {"stop", "stop_exit_only", "stop_entry_only", "platform", "platform_exit_only", "platform_entry_only"}
+OSM_MODES = {"train": "rail", "subway": "metro", "light_rail": "metro", "tram": "tram"}
+# Lines the London GTFS feed already has with exact stop IDs.
+OSM_SKIP_NETWORKS = ("London Underground", "Docklands Light Railway", "London Trams", "Tramlink")
+
+
+def load_osm_routes(path: str, stops: dict[str, Stop]):
+    """Rail/metro/tram stop order from an Overpass JSON dump (relations with members + their stop nodes).
+    Each OSM stop is matched to the nearest NaPTAN station of a fitting mode."""
+    data = json.load(open(path, encoding="utf-8"))
+    nodes = {e["id"]: (e["lat"], e["lon"]) for e in data["elements"] if e["type"] == "node"}
+    cell = 0.01
+    grid = collections.defaultdict(list)
+    for s in stops.values():
+        if s.mode in ("rail", "metro", "tram"):
+            grid[(math.floor(s.lat / cell), math.floor(s.lon / cell))].append(s)
+
+    def nearest(lat, lon, modes, max_m):
+        best, best_d = None, max_m
+        ci, cj = math.floor(lat / cell), math.floor(lon / cell)
+        for di in (-1, 0, 1):
+            for dj in (-1, 0, 1):
+                for s in grid.get((ci + di, cj + dj), ()):
+                    if s.mode not in modes:
+                        continue
+                    d = math.hypot((s.lat - lat) * 111320, (s.lon - lon) * 111320 * math.cos(math.radians(lat)))
+                    if d < best_d:
+                        best, best_d = s, d
+        return best
+
+    out, skipped = [], collections.Counter()
+    for rel in data["elements"]:
+        if rel["type"] != "relation":
+            continue
+        tags = rel.get("tags", {})
+        mode = OSM_MODES.get(tags.get("route", ""))
+        if not mode:
+            continue
+        network = tags.get("network", "")
+        if any(n in network for n in OSM_SKIP_NETWORKS):
+            skipped["in_gtfs"] += 1
+            continue
+        modes = ("rail",) if mode == "rail" else ("metro", "tram", "rail")
+        max_m = 400 if mode == "rail" else 250
+        ids = []
+        for m in rel.get("members", []):
+            if m["type"] != "node" or m.get("role", "") not in OSM_STOP_ROLES or m["ref"] not in nodes:
+                continue
+            s = nearest(*nodes[m["ref"]], modes, max_m)
+            if s and (not ids or ids[-1] != s.id):
+                ids.append(s.id)
+        if len(ids) < 2:
+            skipped["unmatched"] += 1
+            continue
+        line = tags.get("ref") or tags.get("brand") or tags.get("operator") or tags.get("network", "")
+        head = tags.get("to") or (stops[ids[-1]].name if ids[-1] in stops else "")
+        out.append((f"O:{rel['id']}", line, head, mode, tags.get("operator", ""), ids))
+    print(f"OSM {os.path.basename(path)}: {len(out):,} patterns; skipped {dict(skipped)}", file=sys.stderr)
+    return out
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--naptan", required=True)
     ap.add_argument("--gtfs", action="append", default=[], help="path[=prefix]")
+    ap.add_argument("--osm", action="append", default=[], help="Overpass JSON with route relations")
     ap.add_argument("--out", required=True)
     args = ap.parse_args()
 
@@ -266,6 +328,8 @@ def main():
     for spec in args.gtfs:
         path, _, prefix = spec.partition("=")
         patterns += load_gtfs(path, prefix or os.path.splitext(os.path.basename(path))[0][:3] + ":", stops)
+    for path in args.osm:
+        patterns += load_osm_routes(path, stops)
 
     # Pattern modes override the stop's guessed mode for stops only the GTFS knew.
     tiles = collections.defaultdict(lambda: {"stops": [], "patterns": []})
@@ -286,7 +350,8 @@ def main():
     index = {"v": FORMAT_VERSION, "grid": GRID, "generated": today, "tiles": {},
              "sources": [
                  "Contains public sector information licensed under the Open Government Licence v3.0 (NaPTAN, Bus Open Data Service).",
-             ]}
+             ] + (["Train, metro and tram stop order: © OpenStreetMap contributors, available under the Open Database Licence (ODbL)."]
+                  if args.osm else [])}
     total = 0
     for key, t in sorted(tiles.items()):
         t["stops"].sort(key=lambda r: (r[1], r[2]))

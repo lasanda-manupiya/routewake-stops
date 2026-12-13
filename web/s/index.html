@@ -1,0 +1,59 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Wake me at this stop · RouteWake</title>
+<meta name="robots" content="noindex">
+<meta name="description" content="Open this stop in RouteWake and get woken up before you get there.">
+<style>
+  :root { color-scheme: light dark; --blue:#1f6feb; --ink:#14213d; --muted:#5b6472; --card:#fff; --bg:#eef2f8; }
+  @media (prefers-color-scheme: dark) { :root { --ink:#eef2f8; --muted:#a8b0bd; --card:#1b2233; --bg:#0f1420; } }
+  * { box-sizing: border-box; }
+  body { margin:0; font: 17px/1.45 -apple-system, "Segoe UI", Roboto, sans-serif; background:var(--bg); color:var(--ink);
+         min-height:100vh; display:flex; align-items:center; justify-content:center; padding:24px; }
+  main { background:var(--card); border-radius:24px; padding:28px; max-width:440px; width:100%; box-shadow:0 10px 30px rgba(0,0,0,.08); }
+  .brand { font-weight:800; font-size:20px; } .brand b { color:var(--blue); }
+  h1 { font-size:28px; line-height:1.15; margin:18px 0 6px; }
+  .sub { color:var(--muted); margin:0 0 20px; }
+  a.btn { display:block; text-align:center; text-decoration:none; font-weight:700; border-radius:16px; padding:15px; margin:10px 0; }
+  .primary { background:var(--blue); color:#fff; }
+  .secondary { border:2px solid var(--blue); color:var(--blue); }
+  .stores { display:flex; gap:10px; } .stores a { flex:1; }
+  .small { color:var(--muted); font-size:14px; margin-top:18px; }
+</style>
+</head>
+<body>
+<main>
+  <div class="brand">Route<b>Wake</b></div>
+  <h1 id="name">A stop</h1>
+  <p class="sub" id="sub">Get woken up before you get there.</p>
+  <a class="btn primary" id="open" href="#">Open in RouteWake</a>
+  <a class="btn secondary" id="map" href="#" rel="noopener">See it on a map</a>
+  <p class="small">Don't have RouteWake yet? It's free:</p>
+  <div class="stores">
+    <a class="btn secondary" href="https://play.google.com/store/apps/details?id=com.lasanda.routewake" rel="noopener">Google Play</a>
+    <a class="btn secondary" href="https://apps.apple.com/app/id6846519930" rel="noopener">App Store</a>
+  </div>
+  <p class="small">RouteWake is an alarm for buses and trains: it rings before your stop, even on silent.</p>
+</main>
+<script>
+  (function () {
+    var q = new URLSearchParams(location.search);
+    var name = (q.get("n") || "").slice(0, 120);
+    var id = (q.get("id") || "").replace(/[^A-Za-z0-9:._-]/g, "").slice(0, 40);
+    var lat = parseFloat(q.get("lat")), lon = parseFloat(q.get("lon"));
+    var ok = isFinite(lat) && isFinite(lon) && Math.abs(lat) <= 90 && Math.abs(lon) <= 180;
+    if (name) { document.getElementById("name").textContent = name; document.title = name + " · RouteWake"; }
+    var p = new URLSearchParams();
+    if (id) p.set("id", id);
+    if (name) p.set("n", name);
+    if (ok) { p.set("lat", lat.toFixed(5)); p.set("lon", lon.toFixed(5)); }
+    document.getElementById("open").href = "routewake://stop?" + p.toString();
+    var map = document.getElementById("map");
+    if (ok) map.href = "https://www.openstreetmap.org/?mlat=" + lat.toFixed(5) + "&mlon=" + lon.toFixed(5) + "#map=17/" + lat.toFixed(5) + "/" + lon.toFixed(5);
+    else map.style.display = "none";
+  })();
+</script>
+</body>
+</html>
