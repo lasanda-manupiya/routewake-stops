@@ -308,7 +308,10 @@ def load_osm_routes(path: str, stops: dict[str, Stop]):
         if len(ids) < 2:
             skipped["unmatched"] += 1
             continue
-        line = tags.get("ref") or tags.get("brand") or tags.get("operator") or tags.get("network", "")
+        if mode == "rail":  # "Southern" reads better than the internal ref "SN1"
+            line = tags.get("brand") or tags.get("operator") or tags.get("ref") or tags.get("network", "")
+        else:
+            line = tags.get("ref") or tags.get("brand") or tags.get("operator") or tags.get("network", "")
         head = tags.get("to") or (stops[ids[-1]].name if ids[-1] in stops else "")
         out.append((f"O:{rel['id']}", line, head, mode, tags.get("operator", ""), ids))
     print(f"OSM {os.path.basename(path)}: {len(out):,} patterns; skipped {dict(skipped)}", file=sys.stderr)
