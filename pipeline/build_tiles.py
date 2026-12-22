@@ -57,6 +57,8 @@ def gtfs_mode(route_type: str) -> str:
         return "ferry"
     if t == 200 or 200 <= t < 300:
         return "coach"
+    if 1100 <= t < 1200:  # flights (Norway's feed has them): not something to wake up for
+        return "air"
     return "bus"
 
 
@@ -284,6 +286,8 @@ def load_gtfs(path: str, prefix: str, stops: dict[str, Stop], stop_prefix: str =
                 continue
             kept.append((ids, heads))
         short, mode, agency = routes.get(route_id, ("", "bus", ""))
+        if mode == "air":
+            continue
         for i, (ids, heads) in enumerate(kept):
             headsign = heads.most_common(1)[0][0]
             if not headsign and ids[-1] in stops:  # feed has no headsigns: name the last stop

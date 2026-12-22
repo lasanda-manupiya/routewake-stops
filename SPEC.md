@@ -117,5 +117,5 @@ With a locked pattern:
 ## 4. Not in scope
 
 Live data outside London (needs registered API keys), timetables / departure times.
-Stop data now also covers Germany, the Netherlands, Ireland, Malaysia and parts of India (README); the apps need no change for
+Stop data now also covers Germany, the Netherlands, Ireland, Switzerland, Norway, Malaysia, Prague, Auckland and parts of India (README); the apps need no change for
 that, as tiles are chosen by position.
