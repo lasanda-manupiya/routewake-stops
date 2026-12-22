@@ -18,6 +18,9 @@ https://lasanda-manupiya.github.io/routewake-stops/v1/
 | Great Britain | NaPTAN, Bus Open Data Service (England), OpenStreetMap rail/metro/tram | OGL v3.0; ODbL |
 | Germany | DELFI e.V. national timetable via [GTFS.DE](https://gtfs.de) (`germany/free/latest.zip`): buses, trams, U-Bahn, S-Bahn, regional and long-distance trains | CC BY 4.0 |
 | India | From [India_GTFS](https://github.com/reclaimchennai/India_GTFS), only feeds with an open licence: Bengaluru BMTC, Chennai metro and suburban, Mumbai suburban rail and city metro lines (ODbL); Mumbai BEST, Pune PMPML, Hubballi-Dharwad, Davangere, Rajkot (MIT-0) | ODbL; MIT-0 |
+| Netherlands | Whole country, all operators and modes, from [OVapi](https://gtfs.ovapi.nl) (`nl/gtfs-nl.zip`, NDOV open data) | free to use (OVapi README) |
+| Ireland | Whole of the Republic plus cross-border routes, from the [National Transport Authority](https://www.transportforireland.ie/transitData/PT_Data.html) (`GTFS_All.zip`) | CC BY 4.0 |
+| Malaysia | [data.gov.my GTFS Static](https://developer.data.gov.my/realtime-api/gtfs-static): Prasarana (Rapid KL rail and bus, MRT feeder, Rapid Penang), KTMB, BAS.MY in 10 cities | CC BY 4.0 |
 
 India feeds without a stated licence (most city buses scraped from apps and booking sites) are
 left out, and so is Delhi's bus data: its portal needs a registered, approved use.
@@ -31,13 +34,15 @@ python -I pipeline/build_tiles.py --gtfs de_full.zip=de: --stop-prefix de: --col
 # India: one --gtfs per feed, each with its own prefix
 python -I pipeline/build_tiles.py --gtfs bengaluru.zip=in-bengaluru: ... --stop-prefix feed --collapse-platforms \
     --source "..." --out build/in/v1
-# All countries -> the published folder
-python -I pipeline/merge_index.py --in build/gb/v1 --in build/de/v1 --in build/in/v1 --out site/v1
+# All countries -> the published folder (the same place listed by two countries is kept once)
+python -I pipeline/merge_index.py --in build/gb/v1 --in build/de/v1 --in build/in/v1 \
+    --in build/nl/v1 --in build/ie/v1 --in build/my/v1 --out site/v1
 ```
 
 The tiles hold no times, so they don't expire; rebuild about monthly so new lines and stops
 appear (GTFS.DE's free file only covers the next 30 days, so always download a fresh one).
 
 Contains public sector information licensed under the Open Government Licence v3.0
-(NaPTAN, Bus Open Data Service). Germany: DELFI e.V. via GTFS.DE, CC BY 4.0.
+(NaPTAN, Bus Open Data Service). Germany: DELFI e.V. via GTFS.DE, CC BY 4.0. Netherlands: OVapi.
+Ireland: National Transport Authority, CC BY 4.0. Malaysia: data.gov.my, CC BY 4.0.
 © OpenStreetMap contributors, ODbL.

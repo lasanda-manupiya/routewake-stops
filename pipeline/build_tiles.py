@@ -175,6 +175,16 @@ def read_csv(z: zipfile.ZipFile, name: str):
         yield from csv.DictReader(io.TextIOWrapper(raw, encoding="utf-8-sig", newline=""))
 
 
+def tidy_name(name: str) -> str:
+    """Names a feed gives in capitals (AMPANG, KL SENTRAL) are shown as Ampang, KL Sentral;
+    abbreviations stay (two letters, or no vowel: KL, LRT, MRT)."""
+    name = name.strip()
+    if name.isupper() and len(name) > 3:
+        name = " ".join(w if len(w) <= 2 or not set(w.lower()) & set("aeiou") else w.capitalize()
+                        for w in name.split())
+    return name
+
+
 def load_gtfs(path: str, prefix: str, stops: dict[str, Stop], stop_prefix: str = "",
               collapse_platforms: bool = False):
     """Return a list of route patterns:
@@ -186,7 +196,7 @@ def load_gtfs(path: str, prefix: str, stops: dict[str, Stop], stop_prefix: str =
     station, so a stop shows once in search instead of once per platform (feeds
     outside Britain rarely say which platform is which)."""
     z = zipfile.ZipFile(path)
-    agencies = {r["agency_id"]: r["agency_name"] for r in read_csv(z, "agency.txt")}
+    agencies = {r.get("agency_id", ""): r["agency_name"] for r in read_csv(z, "agency.txt")}
     routes = {}
     for r in read_csv(z, "routes.txt"):
         routes[r["route_id"]] = (
@@ -215,7 +225,7 @@ def load_gtfs(path: str, prefix: str, stops: dict[str, Stop], stop_prefix: str =
         except ValueError:
             continue
         ind = "" if src is not s else s.get("platform_code", "").strip()
-        stops[did] = Stop(did, src["stop_name"].strip(), ind,
+        stops[did] = Stop(did, tidy_name(src["stop_name"]), ind,
                           "", "", lat, lon, "bus", src.get("stop_code", "").strip())
         stops[did].gtfs_only = True
         added += 1
