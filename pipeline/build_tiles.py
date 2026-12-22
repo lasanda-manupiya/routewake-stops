@@ -8,6 +8,11 @@ described in ../FORMAT.md.
 Usage:
     python -I build_tiles.py --naptan naptan.csv --gtfs london.zip [--gtfs other.zip ...] --out ../site/v1
 
+Outside Britain there is no NaPTAN: the stops come from the GTFS feeds alone.
+    python -I build_tiles.py --gtfs de_full.zip=de: --stop-prefix de: \
+        --source "Germany: DELFI e.V. via GTFS.DE, CC BY 4.0" --out ../build/de/v1
+Then merge_index.py joins each country's index into the published one.
+
 Only the Python standard library is used.
 """
 from __future__ import annotations
@@ -64,11 +69,12 @@ def r5(x: float) -> float:
 
 
 class Stop:
-    __slots__ = ("id", "name", "ind", "street", "loc", "lat", "lon", "mode", "code")
+    __slots__ = ("id", "name", "ind", "street", "loc", "lat", "lon", "mode", "code", "gtfs_only")
 
     def __init__(self, id, name, ind, street, loc, lat, lon, mode, code=""):
         self.id, self.name, self.ind, self.street, self.loc = id, name, ind, street, loc
         self.lat, self.lon, self.mode, self.code = lat, lon, mode, code
+        self.gtfs_only = False
 
     def row(self):
         return [self.id, self.name, self.ind, self.street, self.loc,
@@ -169,10 +175,16 @@ def read_csv(z: zipfile.ZipFile, name: str):
         yield from csv.DictReader(io.TextIOWrapper(raw, encoding="utf-8-sig", newline=""))
 
 
-def load_gtfs(path: str, prefix: str, stops: dict[str, Stop]):
+def load_gtfs(path: str, prefix: str, stops: dict[str, Stop], stop_prefix: str = "",
+              collapse_platforms: bool = False):
     """Return a list of route patterns:
     (pid, short_name, headsign, mode, agency, [stop ids]).
-    Stops the GTFS feed has but NaPTAN lacks are added to `stops`."""
+    Stops the GTFS feed has but NaPTAN lacks are added to `stops`.
+
+    stop_prefix keeps IDs unique worldwide ("de:" + the feed's own ID).
+    collapse_platforms: a platform or pole that has a parent station becomes that
+    station, so a stop shows once in search instead of once per platform (feeds
+    outside Britain rarely say which platform is which)."""
     z = zipfile.ZipFile(path)
     agencies = {r["agency_id"]: r["agency_name"] for r in read_csv(z, "agency.txt")}
     routes = {}
@@ -183,15 +195,29 @@ def load_gtfs(path: str, prefix: str, stops: dict[str, Stop]):
             agencies.get(r.get("agency_id", ""), next(iter(agencies.values()), "")),
         )
     added = 0
-    for s in read_csv(z, "stops.txt"):
-        if s["stop_id"] in stops or s.get("location_type", "0") not in ("", "0"):
+    alias: dict[str, str] = {}  # feed stop_id -> directory stop id
+    raw = list(read_csv(z, "stops.txt"))
+    parents = {s["stop_id"]: s for s in raw if s.get("location_type", "0") == "1"}
+    for s in raw:
+        lt = s.get("location_type", "0")
+        if lt not in ("", "0"):
+            continue
+        sid = s["stop_id"]
+        src = s
+        if collapse_platforms and s.get("parent_station") in parents:
+            src = parents[s["parent_station"]]
+        did = sid if not stop_prefix and sid in stops else stop_prefix + src["stop_id"]
+        alias[sid] = did
+        if did in stops:
             continue
         try:
-            lat, lon = float(s["stop_lat"]), float(s["stop_lon"])
+            lat, lon = float(src["stop_lat"]), float(src["stop_lon"])
         except ValueError:
             continue
-        stops[s["stop_id"]] = Stop(s["stop_id"], s["stop_name"].strip(), s.get("platform_code", "").strip(),
-                                   "", "", lat, lon, "bus", s.get("stop_code", "").strip())
+        ind = "" if src is not s else s.get("platform_code", "").strip()
+        stops[did] = Stop(did, src["stop_name"].strip(), ind,
+                          "", "", lat, lon, "bus", src.get("stop_code", "").strip())
+        stops[did].gtfs_only = True
         added += 1
     trips = {}
     for t in read_csv(z, "trips.txt"):
@@ -226,7 +252,8 @@ def load_gtfs(path: str, prefix: str, stops: dict[str, Stop]):
             seqno = int(st["stop_sequence"])
         except ValueError:
             continue
-        seqs.setdefault(tid, []).append((seqno, st["stop_id"]))
+        sid = st["stop_id"]
+        seqs.setdefault(tid, []).append((seqno, alias.get(sid, stop_prefix + sid)))
         n += 1
         if n % 5_000_000 == 0:
             print(f"  {os.path.basename(path)}: {n:,} stop times", file=sys.stderr)
@@ -249,6 +276,8 @@ def load_gtfs(path: str, prefix: str, stops: dict[str, Stop]):
         short, mode, agency = routes.get(route_id, ("", "bus", ""))
         for i, (ids, heads) in enumerate(kept):
             headsign = heads.most_common(1)[0][0]
+            if not headsign and ids[-1] in stops:  # feed has no headsigns: name the last stop
+                headsign = stops[ids[-1]].name
             out.append((f"{prefix}{route_id}.{direction or 0}.{i}", short, headsign, mode, agency, list(ids)))
     print(f"GTFS {os.path.basename(path)}: {len(out):,} patterns, {added:,} extra stops", file=sys.stderr)
     return out
@@ -320,21 +349,49 @@ def load_osm_routes(path: str, stops: dict[str, Stop]):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--naptan", required=True)
+    ap.add_argument("--naptan", help="NaPTAN CSV (Britain only)")
     ap.add_argument("--gtfs", action="append", default=[], help="path[=prefix]")
     ap.add_argument("--osm", action="append", default=[], help="Overpass JSON with route relations")
+    ap.add_argument("--stop-prefix", default="",
+                    help="prefix for GTFS stop IDs, e.g. de: (outside Britain); 'feed' = each feed's own prefix")
+    ap.add_argument("--collapse-platforms", action="store_true",
+                    help="show a station once, not once per platform (feeds without platform labels)")
+    ap.add_argument("--source", action="append", default=[], help="credit line for index.json sources")
     ap.add_argument("--out", required=True)
     args = ap.parse_args()
+    if not args.naptan and not args.gtfs:
+        ap.error("give --naptan and/or --gtfs")
 
-    stops = load_naptan(args.naptan)
+    stops = load_naptan(args.naptan) if args.naptan else {}
     patterns = []
     for spec in args.gtfs:
         path, _, prefix = spec.partition("=")
-        patterns += load_gtfs(path, prefix or os.path.splitext(os.path.basename(path))[0][:3] + ":", stops)
+        prefix = prefix or os.path.splitext(os.path.basename(path))[0][:3] + ":"
+        # "feed": each feed's stops get that feed's own prefix (many small feeds, one country).
+        sp = prefix if args.stop_prefix == "feed" else args.stop_prefix
+        patterns += load_gtfs(path, prefix, stops, sp, args.collapse_platforms)
     for path in args.osm:
         patterns += load_osm_routes(path, stops)
 
-    # Pattern modes override the stop's guessed mode for stops only the GTFS knew.
+    # Stops only a GTFS feed knew: their mode comes from the lines that call there
+    # (a station with trains and buses is a train station), and a stop no line
+    # uses is left out.
+    rank = {"rail": 0, "metro": 1, "tram": 2, "ferry": 3, "coach": 4, "bus": 5}
+    served: dict[str, str] = {}
+    for _, _, _, mode, _, ids in patterns:
+        for i in ids:
+            if i not in served or rank[mode] < rank[served[i]]:
+                served[i] = mode
+    unused = 0
+    for sid in [k for k, s in stops.items() if s.gtfs_only]:
+        if sid in served:
+            stops[sid].mode = served[sid]
+        else:
+            del stops[sid]
+            unused += 1
+    if unused:
+        print(f"Left out {unused:,} GTFS stops no line calls at", file=sys.stderr)
+
     tiles = collections.defaultdict(lambda: {"stops": [], "patterns": []})
     for s in stops.values():
         tiles[tile_key(s.lat, s.lon)]["stops"].append(s.row())
@@ -351,10 +408,11 @@ def main():
     tdir = os.path.join(args.out, "tiles")
     os.makedirs(tdir, exist_ok=True)
     index = {"v": FORMAT_VERSION, "grid": GRID, "generated": today, "tiles": {},
-             "sources": [
+             "sources": ([
                  "Contains public sector information licensed under the Open Government Licence v3.0 (NaPTAN, Bus Open Data Service).",
-             ] + (["Train, metro and tram stop order: © OpenStreetMap contributors, available under the Open Database Licence (ODbL)."]
-                  if args.osm else [])}
+             ] if args.naptan else []) + args.source + (
+                 ["Train, metro and tram stop order: © OpenStreetMap contributors, available under the Open Database Licence (ODbL)."]
+                 if args.osm else [])}
     total = 0
     for key, t in sorted(tiles.items()):
         t["stops"].sort(key=lambda r: (r[1], r[2]))

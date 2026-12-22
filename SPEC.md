@@ -116,5 +116,6 @@ With a locked pattern:
 
 ## 4. Not in scope
 
-Live data outside London (needs registered API keys), non-British data (pipeline step 2),
-timetables / departure times.
+Live data outside London (needs registered API keys), timetables / departure times.
+Stop data now also covers Germany and parts of India (README); the apps need no change for
+that, as tiles are chosen by position.
